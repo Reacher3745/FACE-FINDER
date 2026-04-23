@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FaceFind — Face Recognition</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ── CSS Variables ─────────────────────────────────────── */
+    :root {
+      --bg:          #0a0a0f;
+      --surface:     #12121a;
+      --surface-2:   #1a1a26;
+      --border:      #2a2a40;
+      --accent:      #00e5ff;
+      --accent-dim:  #00e5ff22;
+      --accent-2:    #ff3c6e;
+      --text:        #e8e8f0;
+      --text-muted:  #6a6a88;
+      --success:     #00ff9d;
+      --warning:     #ffb020;
+      --radius:      12px;
+      --mono:        'Space Mono', monospace;
+      --display:     'Syne', sans-serif;
+    }
+
+    /* ── Reset & Base ──────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--mono);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Subtle grid background */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(var(--border) 1px, transparent 1px),
+        linear-gradient(90deg, var(--border) 1px, transparent 1px);
+      background-size: 40px 40px;
+      opacity: 0.3;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ── Layout ────────────────────────────────────────────── */
+    .container {
+      position: relative;
+      z-index: 1;
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 0 24px 80px;
+    }
+
+    /* ── Header ────────────────────────────────────────────── */
+    header {
+      padding: 40px 0 32px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 48px;
+    }
+
+    .logo-icon {
+      width: 40px;
+      height: 40px;
+      border: 2px solid var(--accent);
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      box-shadow: 0 0 16px var(--accent-dim);
+    }
+
+    .logo-icon svg { width: 20px; height: 20px; }
+
+    h1 {
+      font-family: var(--display);
+      font-size: 1.8rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    h1 span { color: var(--accent); }
+
+    .tagline {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      margin-left: auto;
+    }
+
+    /* ── Status Bar ────────────────────────────────────────── */
+    #status-bar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 16px;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      letter-spacing: 0.05em;
+      margin-bottom: 32px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      flex-shrink: 0;
+      transition: background 0.3s;
+    }
+
+    .status-dot.ready   { background: var(--success); box-shadow: 0 0 8px var(--success); }
+    .status-dot.active  { background: var(--accent);  box-shadow: 0 0 8px var(--accent); animation: pulse 1.2s infinite; }
+    .status-dot.error   { background: var(--accent-2); }
+    .status-dot.loading { background: var(--warning); animation: pulse 0.8s infinite; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.3; }
+    }
+
+    /* ── Two-column grid ───────────────────────────────────── */
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      margin-bottom: 32px;
+    }
+
+    @media (max-width: 640px) {
+      .main-grid { grid-template-columns: 1fr; }
+      h1 { font-size: 1.4rem; }
+      .tagline { display: none; }
+    }
+
+    /* ── Card ──────────────────────────────────────────────── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .card-header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.68rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .card-header .step {
+      background: var(--accent-dim);
+      color: var(--accent);
+      border: 1px solid var(--accent);
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-size: 0.65rem;
+    }
+
+    .card-body { padding: 18px; }
+
+    /* ── Video / Canvas ────────────────────────────────────── */
+    .video-wrapper {
+      position: relative;
+      background: #000;
+      border-radius: 8px;
+      overflow: hidden;
+      aspect-ratio: 4/3;
+      width: 100%;
+    }
+
+    #video, #snapshot-canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    #snapshot-canvas { display: none; }
+
+    /* Face detection overlay */
+    .face-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    .placeholder-msg {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      color: var(--text-muted);
+      font-size: 0.75rem;
+      text-align: center;
+      padding: 16px;
+    }
+
+    .placeholder-msg svg { opacity: 0.3; }
+
+    /* ── Buttons ───────────────────────────────────────────── */
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.06em;
+      padding: 9px 18px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all 0.2s;
+      text-transform: uppercase;
+      flex: 1;
+    }
+
+    .btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #000;
+      border-color: var(--accent);
+      font-weight: 700;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      box-shadow: 0 0 20px var(--accent-dim), 0 0 4px var(--accent);
+      transform: translateY(-1px);
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      border-color: var(--text-muted);
+      background: var(--surface-2);
+    }
+
+    .btn-danger {
+      background: transparent;
+      color: var(--accent-2);
+      border-color: var(--accent-2);
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: #ff3c6e18;
+    }
+
+    /* ── Preview (captured snapshot) ──────────────────────── */
+    #preview-section { display: none; margin-top: 16px; }
+
+    #preview-section img {
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+
+    /* ── Upload area ───────────────────────────────────────── */
+    .upload-area {
+      border: 2px dashed var(--border);
+      border-radius: 8px;
+      padding: 32px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      color: var(--text-muted);
+      font-size: 0.75rem;
+    }
+
+    .upload-area:hover, .upload-area.drag-over {
+      border-color: var(--accent);
+      background: var(--accent-dim);
+      color: var(--text);
+    }
+
+    .upload-area svg { margin-bottom: 10px; opacity: 0.5; }
+    .upload-area input { display: none; }
+
+    /* ── Results section ───────────────────────────────────── */
+    #results-section {
+      display: none;
+      animation: fadeIn 0.4s ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(12px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .results-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+    }
+
+    .results-title {
+      font-family: var(--display);
+      font-size: 1.2rem;
+      font-weight: 600;
+    }
+
+    .results-count {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 20px;
+    }
+
+    /* ── Match Gallery ─────────────────────────────────────── */
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 16px;
+    }
+
+    .match-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      transition: transform 0.2s, border-color 0.2s;
+      animation: fadeIn 0.3s ease both;
+    }
+
+    .match-card:hover {
+      transform: translateY(-4px);
+      border-color: var(--accent);
+    }
+
+    .match-card img {
+      width: 100%;
+      aspect-ratio: 1;
+      object-fit: cover;
+      display: block;
+    }
+
+    .match-info {
+      padding: 10px 12px;
+    }
+
+    .match-filename {
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-bottom: 6px;
+    }
+
+    .confidence-bar-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .confidence-bar {
+      flex: 1;
+      height: 4px;
+      background: var(--surface-2);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .confidence-fill {
+      height: 100%;
+      border-radius: 2px;
+      transition: width 0.6s ease;
+    }
+
+    .confidence-label {
+      font-size: 0.65rem;
+      font-weight: 700;
+      min-width: 38px;
+      text-align: right;
+    }
+
+    /* Colour-code confidence */
+    .conf-high   .confidence-fill  { background: var(--success); }
+    .conf-high   .confidence-label { color: var(--success); }
+    .conf-medium .confidence-fill  { background: var(--warning); }
+    .conf-medium .confidence-label { color: var(--warning); }
+    .conf-low    .confidence-fill  { background: var(--accent-2); }
+    .conf-low    .confidence-label { color: var(--accent-2); }
+
+    /* ── Empty / error states ──────────────────────────────── */
+    .empty-state {
+      text-align: center;
+      padding: 48px 24px;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      line-height: 1.7;
+    }
+
+    .empty-state .big-icon { font-size: 3rem; margin-bottom: 16px; opacity: 0.4; }
+
+    /* ── Spinner ───────────────────────────────────────────── */
+    .spinner-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      padding: 32px;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+    }
+
+    .spinner {
+      width: 28px;
+      height: 28px;
+      border: 2px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Toast notifications ───────────────────────────────── */
+    #toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 20px;
+      font-size: 0.75rem;
+      z-index: 100;
+      transition: transform 0.3s ease;
+      white-space: nowrap;
+    }
+
+    #toast.show { transform: translateX(-50%) translateY(0); }
+    #toast.err  { border-color: var(--accent-2); color: var(--accent-2); }
+    #toast.ok   { border-color: var(--success);  color: var(--success); }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+
+    <!-- ── Header ──────────────────────────────────────────── -->
+    <header>
+      <div class="logo-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8">
+          <circle cx="12" cy="8" r="4"/>
+          <path d="M3 20c0-4.418 4.03-8 9-8s9 3.582 9 8"/>
+          <circle cx="12" cy="12" r="10" stroke-dasharray="4 2"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Face<span>Find</span></h1>
+      </div>
+      <div class="tagline">Powered by face_recognition + Google Drive</div>
+    </header>
+
+    <!-- ── Status bar ──────────────────────────────────────── -->
+    <div id="status-bar">
+      <div class="status-dot" id="status-dot"></div>
+      <span id="status-text">Checking backend connection…</span>
+    </div>
+
+    <!-- ── Main grid ────────────────────────────────────────── -->
+    <div class="main-grid">
+
+      <!-- Camera card -->
+      <div class="card">
+        <div class="card-header">
+          <span class="step">01</span>
+          Capture via Camera
+        </div>
+        <div class="card-body">
+          <div class="video-wrapper">
+            <video id="video" autoplay muted playsinline></video>
+            <canvas id="snapshot-canvas"></canvas>
+            <div class="placeholder-msg" id="cam-placeholder">
+              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                <circle cx="12" cy="13" r="4"/>
+              </svg>
+              Camera not started
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn-primary" id="btn-start-cam">▶ Start Camera</button>
+            <button class="btn btn-ghost"   id="btn-capture" disabled>⊙ Capture</button>
+            <button class="btn btn-danger"  id="btn-stop-cam" disabled>✕</button>
+          </div>
+
+          <!-- Snapshot preview -->
+          <div id="preview-section">
+            <p style="font-size:0.68rem;color:var(--text-muted);margin-bottom:8px;text-transform:uppercase;letter-spacing:.1em;">Captured</p>
+            <img id="preview-img" src="" alt="Snapshot" />
+            <div class="btn-row" style="margin-top:10px;">
+              <button class="btn btn-primary" id="btn-search-cam">⌕ Search</button>
+              <button class="btn btn-ghost"   id="btn-retake">Retake</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Upload card -->
+      <div class="card">
+        <div class="card-header">
+          <span class="step">02</span>
+          Upload an Image
+        </div>
+        <div class="card-body">
+          <div class="upload-area" id="upload-area">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+            <div>Click to choose an image, or drag &amp; drop</div>
+            <div style="font-size:0.65rem;margin-top:4px;">JPG, PNG, WEBP supported</div>
+            <input type="file" id="file-input" accept="image/*" />
+          </div>
+
+          <div id="upload-preview-section" style="display:none;margin-top:14px;">
+            <img id="upload-preview-img" src="" alt="Uploaded image"
+                 style="width:100%;border-radius:8px;border:1px solid var(--border);" />
+            <div class="btn-row" style="margin-top:10px;">
+              <button class="btn btn-primary" id="btn-search-upload">⌕ Search</button>
+              <button class="btn btn-ghost"   id="btn-clear-upload">Clear</button>
+            </div>
+          </div>
+
+          <!-- Refresh dataset button -->
+          <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border);">
+            <p style="font-size:0.68rem;color:var(--text-muted);margin-bottom:8px;">
+              Added new images to Drive? Refresh the dataset cache.
+            </p>
+            <button class="btn btn-ghost" id="btn-refresh" style="width:100%;">↻ Refresh Dataset</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Results section ──────────────────────────────────── -->
+    <div id="results-section">
+      <div class="results-header">
+        <div class="results-title">Search Results</div>
+        <div class="results-count" id="results-count">0 matches</div>
+      </div>
+      <div id="results-body"></div>
+    </div>
+
+  </div><!-- /container -->
+
+  <!-- Toast -->
+  <div id="toast"></div>
+
+  <!-- ── JavaScript ─────────────────────────────────────────── -->
+  <script>
+    // ── Configuration ────────────────────────────────────────
+    const API_BASE = "http://localhost:5000";  // ← Change if backend is on another host/port
+
+    // ── DOM refs ─────────────────────────────────────────────
+    const video           = document.getElementById("video");
+    const snapshotCanvas  = document.getElementById("snapshot-canvas");
+    const camPlaceholder  = document.getElementById("cam-placeholder");
+    const btnStartCam     = document.getElementById("btn-start-cam");
+    const btnCapture      = document.getElementById("btn-capture");
+    const btnStopCam      = document.getElementById("btn-stop-cam");
+    const btnSearchCam    = document.getElementById("btn-search-cam");
+    const btnRetake       = document.getElementById("btn-retake");
+    const previewSection  = document.getElementById("preview-section");
+    const previewImg      = document.getElementById("preview-img");
+
+    const uploadArea      = document.getElementById("upload-area");
+    const fileInput       = document.getElementById("file-input");
+    const uploadPreview   = document.getElementById("upload-preview-section");
+    const uploadPreviewImg= document.getElementById("upload-preview-img");
+    const btnSearchUpload = document.getElementById("btn-search-upload");
+    const btnClearUpload  = document.getElementById("btn-clear-upload");
+    const btnRefresh      = document.getElementById("btn-refresh");
+
+    const resultsSection  = document.getElementById("results-section");
+    const resultsBody     = document.getElementById("results-body");
+    const resultsCount    = document.getElementById("results-count");
+
+    const statusDot       = document.getElementById("status-dot");
+    const statusText      = document.getElementById("status-text");
+    const toast           = document.getElementById("toast");
+
+    // ── State ────────────────────────────────────────────────
+    let stream        = null;   // MediaStream from getUserMedia
+    let capturedBlob  = null;   // Blob of the snapshot
+    let uploadedBlob  = null;   // Blob of the uploaded file
+
+    // ── Utilities ────────────────────────────────────────────
+
+    /** Show a toast message briefly. type: 'ok' | 'err' | '' */
+    function showToast(msg, type = "") {
+      toast.textContent = msg;
+      toast.className = `show ${type}`;
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => toast.className = "", 3000);
+    }
+
+    /** Update the status bar. state: 'idle' | 'ready' | 'active' | 'loading' | 'error' */
+    function setStatus(msg, state = "idle") {
+      statusText.textContent = msg;
+      statusDot.className = `status-dot ${state}`;
+    }
+
+    /** Convert a canvas / video frame to a Blob */
+    function canvasToBlob(canvas, quality = 0.92) {
+      return new Promise(resolve =>
+        canvas.toBlob(resolve, "image/jpeg", quality)
+      );
+    }
+
+    // ── Health check ─────────────────────────────────────────
+    async function checkBackend() {
+      try {
+        setStatus("Connecting to backend…", "loading");
+        const res  = await fetch(`${API_BASE}/health`);
+        const data = await res.json();
+        setStatus(
+          `Backend ready — ${data.dataset_size} images loaded, ${data.total_faces} face encodings`,
+          "ready"
+        );
+      } catch {
+        setStatus("Backend not reachable — start the Flask server (python app.py)", "error");
+      }
+    }
+
+    // ── Camera ───────────────────────────────────────────────
+
+    btnStartCam.addEventListener("click", async () => {
+      try {
+        // Request camera permission
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        video.srcObject = stream;
+        video.style.display = "block";
+        camPlaceholder.style.display = "none";
+
+        btnStartCam.disabled = true;
+        btnCapture.disabled  = false;
+        btnStopCam.disabled  = false;
+        setStatus("Camera active — position your face and capture", "active");
+      } catch (err) {
+        showToast("Camera access denied. Check browser permissions.", "err");
+      }
+    });
+
+    btnCapture.addEventListener("click", async () => {
+      // Draw the current video frame onto the hidden canvas
+      snapshotCanvas.width  = video.videoWidth;
+      snapshotCanvas.height = video.videoHeight;
+      const ctx = snapshotCanvas.getContext("2d");
+      ctx.drawImage(video, 0, 0);
+
+      capturedBlob  = await canvasToBlob(snapshotCanvas);
+      const dataUrl = snapshotCanvas.toDataURL("image/jpeg");
+
+      // Show preview
+      previewImg.src = dataUrl;
+      previewSection.style.display = "block";
+      setStatus("Image captured — click Search to find matches", "ready");
+    });
+
+    btnRetake.addEventListener("click", () => {
+      previewSection.style.display = "none";
+      capturedBlob = null;
+    });
+
+    btnStopCam.addEventListener("click", () => {
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+      }
+      video.srcObject = null;
+      video.style.display = "none";
+      camPlaceholder.style.display = "flex";
+      btnStartCam.disabled = false;
+      btnCapture.disabled  = true;
+      btnStopCam.disabled  = true;
+      setStatus("Camera stopped", "idle");
+    });
+
+    // ── Upload ───────────────────────────────────────────────
+
+    uploadArea.addEventListener("click", () => fileInput.click());
+
+    uploadArea.addEventListener("dragover", e => {
+      e.preventDefault();
+      uploadArea.classList.add("drag-over");
+    });
+
+    uploadArea.addEventListener("dragleave", () =>
+      uploadArea.classList.remove("drag-over")
+    );
+
+    uploadArea.addEventListener("drop", e => {
+      e.preventDefault();
+      uploadArea.classList.remove("drag-over");
+      const file = e.dataTransfer.files[0];
+      if (file) handleUploadedFile(file);
+    });
+
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files[0]) handleUploadedFile(fileInput.files[0]);
+    });
+
+    function handleUploadedFile(file) {
+      if (!file.type.startsWith("image/")) {
+        showToast("Please upload an image file.", "err");
+        return;
+      }
+      uploadedBlob = file;
+      uploadPreviewImg.src = URL.createObjectURL(file);
+      uploadPreview.style.display = "block";
+      setStatus("Image ready — click Search to find matches", "ready");
+    }
+
+    btnClearUpload.addEventListener("click", () => {
+      uploadedBlob = null;
+      fileInput.value = "";
+      uploadPreview.style.display = "none";
+    });
+
+    // ── Search ───────────────────────────────────────────────
+
+    btnSearchCam.addEventListener("click",    () => recognize(capturedBlob));
+    btnSearchUpload.addEventListener("click", () => recognize(uploadedBlob));
+
+    async function recognize(blob) {
+      if (!blob) {
+        showToast("No image to search with!", "err");
+        return;
+      }
+
+      // Show loading state
+      resultsSection.style.display = "block";
+      resultsBody.innerHTML = `
+        <div class="spinner-wrap">
+          <div class="spinner"></div>
+          <span>Analyzing face and searching dataset…</span>
+        </div>`;
+      setStatus("Recognizing…", "loading");
+
+      try {
+        // Convert blob to base64 for JSON payload
+        const base64 = await blobToBase64(blob);
+
+        const res  = await fetch(`${API_BASE}/recognize`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ image: base64 }),
+        });
+
+        const data = await res.json();
+
+        if (data.error) {
+          showError(data.error);
+          return;
+        }
+
+        renderResults(data);
+        setStatus(
+          `Found ${data.total_matches} match(es) for ${data.faces_detected} face(s) detected`,
+          data.total_matches > 0 ? "ready" : "idle"
+        );
+      } catch (err) {
+        showError("Could not reach the backend. Is it running?");
+      }
+    }
+
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload  = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    // ── Render Results ───────────────────────────────────────
+
+    function renderResults(data) {
+      const { matches, faces_detected, message } = data;
+      resultsCount.textContent = `${matches.length} match${matches.length !== 1 ? "es" : ""}`;
+
+      if (faces_detected === 0) {
+        resultsBody.innerHTML = `
+          <div class="empty-state">
+            <div class="big-icon">😶</div>
+            <strong>No face detected</strong><br>
+            ${message || "Try again with better lighting and a clear view of your face."}
+          </div>`;
+        return;
+      }
+
+      if (matches.length === 0) {
+        resultsBody.innerHTML = `
+          <div class="empty-state">
+            <div class="big-icon">🔍</div>
+            <strong>No matches found</strong><br>
+            This face does not appear in the dataset, or the similarity threshold was not met.
+          </div>`;
+        return;
+      }
+
+      const gallery = document.createElement("div");
+      gallery.className = "gallery";
+
+      matches.forEach((m, i) => {
+        const conf = m.confidence;
+        const tier = conf >= 70 ? "conf-high" : conf >= 50 ? "conf-medium" : "conf-low";
+
+        const card = document.createElement("div");
+        card.className = "match-card";
+        card.style.animationDelay = `${i * 60}ms`;
+        card.innerHTML = `
+          <img src="${m.url}" alt="${m.filename}" loading="lazy"
+               onerror="this.style.background='var(--surface-2)';this.removeAttribute('src')" />
+          <div class="match-info ${tier}">
+            <div class="match-filename" title="${m.filename}">${m.filename}</div>
+            <div class="confidence-bar-wrap">
+              <div class="confidence-bar">
+                <div class="confidence-fill" style="width:${conf}%"></div>
+              </div>
+              <span class="confidence-label">${conf}%</span>
+            </div>
+          </div>`;
+        gallery.appendChild(card);
+      });
+
+      resultsBody.innerHTML = "";
+      resultsBody.appendChild(gallery);
+      showToast(`${matches.length} match(es) found!`, "ok");
+    }
+
+    function showError(msg) {
+      resultsBody.innerHTML = `
+        <div class="empty-state">
+          <div class="big-icon">⚠️</div>
+          <strong>Error</strong><br>${msg}
+        </div>`;
+      setStatus(msg, "error");
+      showToast(msg, "err");
+    }
+
+    // ── Refresh Dataset ──────────────────────────────────────
+
+    btnRefresh.addEventListener("click", async () => {
+      btnRefresh.disabled = true;
+      btnRefresh.textContent = "↻ Refreshing…";
+      setStatus("Refreshing dataset from Google Drive…", "loading");
+      try {
+        const res  = await fetch(`${API_BASE}/refresh-dataset`, { method: "POST" });
+        const data = await res.json();
+        if (data.success) {
+          setStatus(`Dataset refreshed — ${data.dataset_size} images loaded`, "ready");
+          showToast("Dataset refreshed!", "ok");
+        } else {
+          showToast(`Refresh failed: ${data.error}`, "err");
+          setStatus("Refresh failed", "error");
+        }
+      } catch {
+        showToast("Could not reach backend", "err");
+        setStatus("Error refreshing dataset", "error");
+      } finally {
+        btnRefresh.disabled = false;
+        btnRefresh.textContent = "↻ Refresh Dataset";
+      }
+    });
+
+    // ── Init ─────────────────────────────────────────────────
+    checkBackend();
+  </script>
+</body>
+</html>
